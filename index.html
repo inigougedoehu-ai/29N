@@ -25,19 +25,25 @@ function render(data){
  const rows=(Array.isArray(data.mapa)?data.mapa:[]).slice().sort((x,y)=>x.nombre.localeCompare(y.nombre,"es")).map(p=>{const a=latest(p),prev=a?.avancesAnt?.[0];const tr=document.createElement("tr");for(const v of [p.nombre,pct(a?.participacion?.pro),pct(prev?.participacion?.pro),delta(prev?.deltas?.participacion)]){const td=document.createElement("td");td.textContent=v;tr.append(td)}return tr});
  el("provinces").replaceChildren(...rows);
 }
-async function check(){
- if(busy)return;busy=true;clearTimeout(timer);el("retry").disabled=true;
- el("status").textContent="Consultando la fuente…";
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
- try{
- const r=await fetch(URL_DATA,{headers:{Accept:"application/json"},signal:controller.signal});
- if(!r.ok)throw Error("HTTP "+r.status);
- const data=await r.json();if(!data?.scope||data.scope.convocatoria!=="11-26")throw Error("Respuesta inesperada");
- render(data);lastSuccess=new Date();el("status").textContent="Conexión correcta · HTTP "+r.status;
- el("details").textContent="Última consulta correcta: "+lastSuccess.toLocaleTimeString("es-ES")+" · Actualización cada 60 segundos mientras la página esté abierta.";
- timer=setTimeout(check,60000);
- }catch(e){el("status").textContent="No se ha podido leer la fuente desde GitHub Pages.";el("details").textContent=String(e)+(lastSuccess?" · Se conservan datos de las "+lastSuccess.toLocaleTimeString("es-ES")+".":" · No hay datos en directo.")+" Consulta la consola de Chrome para distinguir CORS de otros bloqueos. Actualización pausada.";}
- finally{clearTimeout(timeout);busy=false;el("retry").disabled=false;}
+let lastReceived=null, connected=false;
+function status(){
+ if(!lastReceived)return;
+ const elapsed=Math.max(0,Math.floor((Date.now()-lastReceived)/1000));
+ el("status").textContent=elapsed>120?"Datos sin actualizar · comprobar pestaña oficial":"Lector local · Datos recibidos";
+ el("details").textContent="Última respuesta recibida: "+new Date(lastReceived).toLocaleTimeString("es-ES")+" · Hace "+elapsed+" s. Mantén abierta la web de Interior en Chrome.";
 }
-el("retry").addEventListener("click",check);check();
+function check(){
+ if(!lastReceived){el("status").textContent="Esperando al lector local de Chrome…";el("details").textContent="Instala la extensión 29N y abre la web oficial en otra pestaña de este navegador.";}
+ window.postMessage({type:"29N_LOCAL_READY"},location.origin);
+}
+window.addEventListener("message",e=>{
+ if(e.source!==window||e.origin!==location.origin||e.data?.type!=="29N_LOCAL_DATA")return;
+ const rec=e.data.record;
+ if(!rec?.data?.scope||rec.data.scope.convocatoria!=="11-26"||!Number.isFinite(rec.receivedAt))return;
+ if(lastReceived&&rec.receivedAt<lastReceived)return;
+ lastReceived=rec.receivedAt;render(rec.data);status();
+});
+el("retry").textContent="Comprobar lector";
+el("retry").addEventListener("click",check);
+setInterval(status,1000);check();
 </script></body></html>
