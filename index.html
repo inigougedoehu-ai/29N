@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#111827"><title>29N · Escrutinio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#182132;font:16px system-ui,sans-serif}header{background:#111827;color:white;padding:25px max(20px,calc((100vw - 960px)/2))}header h1{font-size:30px;margin:0}header p{color:#bdc6d5;margin:6px 0 0}main{max-width:1000px;margin:auto;padding:20px}section{background:white;border:1px solid #e0e4ea;border-radius:12px;padding:20px;margin-bottom:16px}h2{font-size:18px;margin:0 0 12px}.big{font-size:52px;font-weight:750;letter-spacing:-2px}small,.muted{color:#596579}button{background:#182132;color:white;border:0;border-radius:8px;padding:12px 16px;font:inherit;cursor:pointer}button:disabled{opacity:.5}#status{font-weight:600;line-height:1.5}a{color:#305d98}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:right;padding:10px 6px;border-bottom:1px solid #e8ebef}td:first-child,th:first-child{text-align:left}#details{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#delta{font-weight:600}footer{font-size:13px;color:#596579}
+</style></head><body><header><h1>29N / Escrutinio</h1><p>Elecciones generales · Seguimiento de datos oficiales</p></header><main>
+<section><h2>Conexión con Interior</h2><p id="status" role="status">Comprobando conexión…</p><p id="details" class="muted"></p><button id="retry">Comprobar conexión</button></section>
+<section><h2>Participación nacional</h2><div id="participation" class="big">—</div><div id="delta"></div><p id="advance" class="muted">Sin datos recibidos</p></section>
+<section><h2>Escrutinio</h2><p id="count">Sin datos de escrutinio recibidos.</p></section>
+<section><h2>Participación por circunscripción</h2><table><thead><tr><th>Territorio</th><th>2026</th><th>2023</th><th>Variación</th></tr></thead><tbody id="provinces"></tbody></table></section>
+<footer>Aplicación independiente. <a href="https://resultados.29neleccionesgenerales.es/" target="_blank" rel="noopener">Consultar la fuente de Interior</a>.</footer></main>
+<script>
+const URL_DATA="https://resultados.29neleccionesgenerales.es/backend-difu/scope/data/getScopeData/00000000000000000000000b/1/2/0/1/30";
+const el=id=>document.getElementById(id);
+const fmt=(v,d=2)=>Number.isFinite(v)?v.toLocaleString("es-ES",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
+const pct=v=>Number.isFinite(v)?fmt(v)+" %":"—";
+const delta=v=>Number.isFinite(v)?(v>0?"+":"")+fmt(v)+" pp":"—";
+const latest=s=>s?.avances?.avances?.filter(a=>a.mesas?.pro>0).sort((a,b)=>b.orden-a.orden)[0];
+let timer,busy=false,lastSuccess=null;
+function render(data){
+ const s=data.scope,a=latest(s);
+ el("participation").textContent=pct(a?.participacion?.pro);
+ el("delta").textContent=a?"Respecto a 2023: "+delta(a.avancesAnt?.[0]?.deltas?.participacion):"";
+ el("advance").textContent=a?"Avance de las "+a.hora+" · "+fmt(a.votos?.pro,0)+" votantes · "+pct(a.porcentajeMesas?.pro)+" de mesas informadas":"Avance no publicado";
+ el("count").textContent=s.escrutinio==null?"El escrutinio todavía no está disponible en esta respuesta.":"Se han recibido datos de escrutinio. Pendiente de validar su estructura para mostrar escaños y votos.";
+ const rows=(Array.isArray(data.mapa)?data.mapa:[]).slice().sort((x,y)=>x.nombre.localeCompare(y.nombre,"es")).map(p=>{const a=latest(p),prev=a?.avancesAnt?.[0];const tr=document.createElement("tr");for(const v of [p.nombre,pct(a?.participacion?.pro),pct(prev?.participacion?.pro),delta(prev?.deltas?.participacion)]){const td=document.createElement("td");td.textContent=v;tr.append(td)}return tr});
+ el("provinces").replaceChildren(...rows);
+}
+async function check(){
+ if(busy)return;busy=true;clearTimeout(timer);el("retry").disabled=true;
+ el("status").textContent="Consultando la fuente…";
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+ const r=await fetch(URL_DATA,{headers:{Accept:"application/json"},signal:controller.signal});
+ if(!r.ok)throw Error("HTTP "+r.status);
+ const data=await r.json();if(!data?.scope||data.scope.convocatoria!=="11-26")throw Error("Respuesta inesperada");
+ render(data);lastSuccess=new Date();el("status").textContent="Conexión correcta · HTTP "+r.status;
+ el("details").textContent="Última consulta correcta: "+lastSuccess.toLocaleTimeString("es-ES")+" · Actualización cada 60 segundos mientras la página esté abierta.";
+ timer=setTimeout(check,60000);
+ }catch(e){el("status").textContent="No se ha podido leer la fuente desde GitHub Pages.";el("details").textContent=String(e)+(lastSuccess?" · Se conservan datos de las "+lastSuccess.toLocaleTimeString("es-ES")+".":" · No hay datos en directo.")+" Consulta la consola de Chrome para distinguir CORS de otros bloqueos. Actualización pausada.";}
+ finally{clearTimeout(timeout);busy=false;el("retry").disabled=false;}
+}
+el("retry").addEventListener("click",check);check();
+</script></body></html>
